@@ -58,7 +58,9 @@ autenticação da página. Só processam voz. As filas e mensagens têm limites 
 prazos. Saída, navegação, falha ou timeout de mídia/controle encerram o processo
 e liberam dispositivos; timeout de estatísticas/dispositivos rejeita apenas a consulta.
 Não há gravação ou download de dependências durante a chamada. PCM não passa
-pelo renderer nesse caminho. Veja [docs/NATIVE-VOICE.md](docs/NATIVE-VOICE.md).
+pelo renderer nesse caminho. Ao trocar de sala, o microfone pode ficar aberto por até
+5 segundos à espera da próxima, sem transporte e com o áudio descartado; sair da chamada
+o fecha imediatamente. Veja [docs/NATIVE-VOICE.md](docs/NATIVE-VOICE.md).
 
 - O site usa a rede para login, conteúdo e chamadas; destinos de mídia são
   determinados pelo serviço remoto e podem incluir servidores STUN/TURN.

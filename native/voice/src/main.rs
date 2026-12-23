@@ -25,7 +25,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     };
     emit(
         &output,
-        &json!({"type":"ready", "protocol":VERSION, "engine":"libwebrtc-m140", "media":["voice"], "noiseSuppressionModes":noise_modes, "voiceQualityProtocol":if backend.supports_quality() {1} else {0}}),
+        &json!({"type":"ready", "protocol":VERSION, "engine":"libwebrtc-m140", "media":["voice"], "noiseSuppressionModes":noise_modes, "voiceQualityProtocol":if backend.supports_quality() {1} else {0}, "roomReuseProtocol":if backend.supports_room_reuse() {1} else {0}}),
     )?;
     let reader_backend = backend.clone();
     let reader_running = running.clone();

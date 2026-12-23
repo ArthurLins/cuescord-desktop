@@ -8,6 +8,8 @@ interface NativeVoiceStatus {
   engine: string;
   noiseSuppressionModes?: Array<'native' | 'rnnoise'>;
   voiceQualityProtocol?: number;
+  /** 1: `leave-room` hands the running helper over to the next room. */
+  roomReuseProtocol?: number;
   lastStopReason?: string;
 }
 type NativeNoiseStatus = 'off' | 'native' | 'loading' | 'rnnoise' | 'fallback';

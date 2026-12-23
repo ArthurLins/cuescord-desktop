@@ -10,6 +10,7 @@ void check(bool condition, const char* message) {
   if (!condition) throw std::runtime_error(message);
 }
 #include "capture_quality_test.hpp"
+#include "room_switch_test.hpp"
 int main() {
   Controls controls;
   Gate gate(controls);
@@ -184,6 +185,8 @@ int main() {
     cleanGain.Process(&audio);
     check(enhanced.autoGainActive && enhanced.autoGainFrames == 401,
           "reenabling AGC must restore its completed processing status");
+    checkClosedRoomIsSilent();
+    checkCaptureHold();
     std::cout << "Voice gate invariants passed\n";
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';

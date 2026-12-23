@@ -121,6 +121,10 @@ test('voice controls preserve units and reject malformed or excessive input', ()
     assert.equal(validCommand('set-bitrate', { bitrate }), true);
   for (const bitrate of [0, 510000, NaN, '64000'])
     assert.equal(validCommand('set-bitrate', { bitrate }), false);
+  for (const keepCapture of [true, false])
+    assert.equal(validCommand('leave-room', { keepCapture }), true);
+  for (const data of [{}, { keepCapture: 'true' }, { keepCapture: true, room: 'x' }])
+    assert.equal(validCommand('leave-room', data), false);
   assert.equal(validCommand('load', { blob: 'x'.repeat(MAX_MESSAGE) }), false);
 });
 test(
@@ -270,7 +274,7 @@ test('unavailable voice rejects capture, subframes, foreign origins and stale se
   }
 });
 
-function nativeHarness(t, requestTimeoutMs = 1000) {
+function nativeHarness(t, requestTimeoutMs = 1000, options = {}) {
   const temp = mkdtempSync(path.join(os.tmpdir(), 'cuescord-voice-default-'));
   // A saved opt-out from older releases must no longer disable Windows voice.
   writeFileSync(path.join(temp, 'native-voice.json'), JSON.stringify({ enabled: false }));
@@ -296,6 +300,7 @@ function nativeHarness(t, requestTimeoutMs = 1000) {
     trustedUrl: frame.url,
     filesExist: () => true,
     requestTimeoutMs,
+    ...options,
     spawnHelper: () => {
       const child = Object.assign(new EventEmitter(), {
         stdin: new PassThrough(),
@@ -320,8 +325,10 @@ function nativeHarness(t, requestTimeoutMs = 1000) {
     frame,
     invoke: (name, ...args) =>
       handlers.get('cuescord:voice:' + name)({ sender: contents, senderFrame: frame }, ...args),
-    ready: (child = children.at(-1)) =>
-      child.stdout.write(JSON.stringify({ type: 'ready', protocol: 1, media: ['voice'] }) + '\n'),
+    ready: (child = children.at(-1), capabilities = {}) =>
+      child.stdout.write(
+        JSON.stringify({ type: 'ready', protocol: 1, media: ['voice'], ...capabilities }) + '\n',
+      ),
   };
 }
 
@@ -417,5 +424,131 @@ test(
     await Promise.all([probe, call]);
     assert.equal(h.children.length, 1);
     assert.equal(h.children[0].killed, true);
+  },
+);
+
+/** A call whose helper can change rooms, with its commands recorded and answered by hand. */
+async function reusableCall(t, options, capabilities = { roomReuseProtocol: 1 }) {
+  const h = nativeHarness(t, options?.requestTimeoutMs, options);
+  const opening = h.invoke('open');
+  h.ready(undefined, capabilities);
+  const ready = await opening;
+  const [child] = h.children;
+  const commands = [];
+  child.stdin.on('data', (chunk) => {
+    for (const line of chunk.toString().trim().split('\n')) commands.push(JSON.parse(line));
+  });
+  const send = (...lines) =>
+    child.stdout.write(lines.map((line) => JSON.stringify(line) + '\n').join(''));
+  const request = (sessionId, method, data = {}) =>
+    h.invoke('request', { sessionId, method, data });
+  const sent = async (method) => {
+    await new Promise((resolve) => setImmediate(resolve));
+    return commands.findLast((command) => command.method === method);
+  };
+  return { ...h, child, ready, commands, send, request, sent };
+}
+
+test(
+  'leaving a room keeps the helper and gives the next room its own session',
+  { skip: process.platform !== 'win32' },
+  async (t) => {
+    const call = await reusableCall(t);
+    const previous = call.ready.sessionId;
+    assert.equal(call.ready.roomReuseProtocol, 1);
+    const leaving = call.request(previous, 'leave-room', { keepCapture: true });
+    await assert.rejects(call.request(previous, 'produce', { bitrate: 64000 }), /Invalid/);
+    await assert.rejects(
+      call.request(previous, 'leave-room', { keepCapture: true }),
+      /Invalid/,
+      'a repeated request must not end the switch in progress',
+    );
+    const { id, data } = await call.sent('leave-room');
+    assert.deepEqual(data, { keepCapture: true });
+    // One chunk: what precedes the answer is from the old room, what follows is not.
+    call.send(
+      { type: 'transport-state', transportId: 'old', state: 'closed' },
+      { type: 'response', id, data: { captureKept: true } },
+      { type: 'processing-state', noiseProcessorStatus: 'loading' },
+    );
+    const next = await leaving;
+    assert.equal(next.captureKept, true);
+    assert.notEqual(next.sessionId, previous);
+    assert.deepEqual(
+      call.events.map((event) => event.sessionId),
+      [previous, next.sessionId],
+    );
+    await assert.rejects(call.request(previous, 'load'), /Invalid/);
+    call.invoke('close', previous);
+    assert.equal(call.child.killed, false, 'a late close of the old room must not end the call');
+    const loading = call.request(next.sessionId, 'load');
+    call.send({ type: 'response', id: (await call.sent('load')).id, data: {} });
+    await loading;
+    assert.equal(call.children.length, 1);
+    call.invoke('close', next.sessionId);
+    assert.equal(call.child.killed, true);
+  },
+);
+
+test(
+  'leaving the call or releasing PTT during a room switch acts at once',
+  { skip: process.platform !== 'win32' },
+  async (t) => {
+    const call = await reusableCall(t);
+    const leaving = call.request(call.ready.sessionId, 'leave-room', { keepCapture: true });
+    const muting = call.request(call.ready.sessionId, 'configure', { muted: true, ptt: false });
+    assert.deepEqual((await call.sent('configure')).data, { muted: true, ptt: false });
+    const ended = Promise.all([
+      assert.rejects(leaving, /closed/),
+      assert.rejects(muting, /closed/),
+    ]);
+    call.invoke('close', call.ready.sessionId);
+    assert.equal(call.child.killed, true);
+    await ended;
+    assert.equal(call.invoke('status').lastStopReason, 'closed');
+  },
+);
+
+test(
+  'a helper that cannot leave the room, or gets no other room, is stopped',
+  { skip: process.platform !== 'win32' },
+  async (t) => {
+    const refused = await reusableCall(t);
+    const failing = refused.request(refused.ready.sessionId, 'leave-room', { keepCapture: true });
+    const rejected = assert.rejects(failing, /failed/);
+    refused.send({ type: 'response', id: (await refused.sent('leave-room')).id, error: 'failed' });
+    await rejected;
+    assert.equal(refused.child.killed, true);
+    assert.equal(refused.invoke('status').lastStopReason, 'leave-room-failed');
+
+    const hung = await reusableCall(t, { requestTimeoutMs: 15 });
+    await assert.rejects(
+      hung.request(hung.ready.sessionId, 'leave-room', { keepCapture: true }),
+      /command-timeout/,
+    );
+    assert.equal(hung.child.killed, true);
+
+    const idle = await reusableCall(t, { roomIdleTimeoutMs: 15 });
+    const leaving = idle.request(idle.ready.sessionId, 'leave-room', { keepCapture: true });
+    idle.send({ type: 'response', id: (await idle.sent('leave-room')).id, data: {} });
+    assert.equal((await leaving).captureKept, false);
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    assert.equal(idle.child.killed, true);
+    assert.equal(idle.invoke('status').lastStopReason, 'room-idle');
+  },
+);
+
+test(
+  'a backend without room reuse never receives the command',
+  { skip: process.platform !== 'win32' },
+  async (t) => {
+    const call = await reusableCall(t, undefined, {});
+    assert.equal(call.ready.roomReuseProtocol, 0);
+    await assert.rejects(
+      call.request(call.ready.sessionId, 'leave-room', { keepCapture: true }),
+      /Invalid/,
+    );
+    assert.equal(await call.sent('leave-room'), undefined);
+    assert.equal(call.child.killed, false);
   },
 );

@@ -56,11 +56,26 @@ test('real sandbox selects native voice automatically and revokes a helper on na
       ).resolves.toBe(true);
       return;
     }
-    const id = await page.evaluate(async () => {
+    const opened = await page.evaluate(async () => {
       const bridge = (window as NativeVoiceTestWindow).__CUESCORD_DESKTOP__?.nativeVoice;
       if (!bridge) throw new Error('Native voice bridge is missing from the trusted frame');
-      return (await bridge.open()).sessionId;
+      const ready = await bridge.open();
+      if (ready.roomReuseProtocol !== 1) throw new Error('The built backend must reuse rooms');
+      // No room was joined, so there is no microphone to keep: only the session changes.
+      const next = await bridge.request<{ sessionId: string; captureKept: boolean }>(
+        ready.sessionId,
+        'leave-room',
+        { keepCapture: true },
+      );
+      const previousDenied = await bridge.request(ready.sessionId, 'devices').then(
+        () => false,
+        () => true,
+      );
+      return { previousId: ready.sessionId, previousDenied, ...next };
     });
+    expect(opened).toMatchObject({ captureKept: false, previousDenied: true });
+    expect(opened.sessionId).not.toBe(opened.previousId);
+    const id = opened.sessionId;
     expect((await read()).active).toBe(true);
     expect(
       await client.evaluate(({ BrowserWindow }) =>

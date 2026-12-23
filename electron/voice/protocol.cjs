@@ -13,6 +13,7 @@ const METHODS = new Set([
   'ice-servers',
   'set-bitrate',
   'reply',
+  'leave-room',
 ]);
 const CONFIG_KEYS = new Set([
   'audioInputId',
@@ -87,6 +88,10 @@ function validCommand(method, data) {
   }
   if (method === 'set-bitrate' && ![32000, 64000, 96000, 128000, 256000].includes(data.bitrate))
     return false;
+  if (method === 'leave-room') {
+    const keys = Object.keys(data);
+    return keys.length === 1 && keys[0] === 'keepCapture' && typeof data.keepCapture === 'boolean';
+  }
   return true;
 }
 module.exports = { VERSION, MAX_MESSAGE, validCommand };

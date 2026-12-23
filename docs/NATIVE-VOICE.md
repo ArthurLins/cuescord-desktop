@@ -29,6 +29,7 @@ suas licenças. O backend C++ adapta APIs C++; não reimplementa WebRTC em Rust.
 - `native/voice/cpp/audio_endpoint.hpp` e `voice_diagnostics.hpp`: inspeção de endpoints e exportação dos campos permitidos.
 - `native/voice/cpp/voice_health.hpp`: medição e recuperação limitada da qualidade.
 - `native/voice/cpp/audio_priority.hpp`: prioridade do processo de voz e registro MMCSS na thread de áudio.
+- `native/voice/cpp/capture_hold.hpp`: mantém o microfone aberto enquanto uma sala é fechada para entrar em outra.
 - `electron/voice/`: autorização, consulta de dispositivos e ciclo do processo.
 - `renderer/native-voice.ts`: contrato IPC do produtor, usado pelos testes do host.
 - A aplicação web base é dona da sessão, cancelamento e recuperação ICE. Ela
@@ -245,6 +246,32 @@ fora da chamada compartilham um helper temporário, e a abertura da chamada agua
 sua liberação. Durante a sessão, as consultas usam o helper da chamada. A ponte
 antiga é serializada pelo renderer para preservar a mesma ordem de propriedade.
 
+### Troca de sala
+
+`roomReuseProtocol: 1` no READY anuncia que o backend muda de sala sem reiniciar o
+processo (bit 4 de `cuescord_voice_capabilities`). O campo é adicional: sem ele o
+comando é recusado, e uma web que não o conhece continua abrindo um helper por sala.
+
+`leave-room { keepCapture }` fecha produtor, receptores e transportes e descarta o
+`Device` do mediasoup, os volumes por participante e o orçamento de reparo da captura.
+Permanecem a factory, os dispositivos escolhidos, o processamento e os controles. A
+resposta traz `captureKept` e um **novo `sessionId`**, trocado na posição exata da
+resposta no fluxo do helper: eventos anteriores levam a identidade antiga, os seguintes
+a nova. Comandos e `close` com a identidade antiga não alcançam a sala seguinte.
+
+O pedido vale assim que chega, mesmo com a thread de controle ocupada: fecha o gate,
+falha os pedidos de sinalização pendentes e recusa os comandos da sala que ainda estavam
+na fila. Entre salas não há transporte, e o gate entrega silêncio e descarta o áudio
+retido; só reabre depois que a próxima sala confirma o produtor. Mute, deafen e PTT
+continuam sendo aplicados durante a troca.
+
+O WebRTC pararia a captura com o último envio. Com `keepCapture: true`,
+`capture_hold.hpp` ignora somente essa parada; todas as outras chegam ao dispositivo. Sem
+um novo produtor em 5 s o helper fecha o microfone, inclusive se a pessoa entrou apenas
+para ouvir. Com `false` ele fecha na hora. O processo principal encerra um helper que
+não consiga sair da sala ou que fique 30 s sem carregar outra. Sair da chamada, navegação
+e falhas continuam encerrando o processo imediatamente, também durante a troca.
+
 Durante a sessão nativa, a ponte desabilita background throttling no WebContents,
 para manter sinalização autenticada e timers de recuperação quando minimizado.
 Ao encerrar, restaura a configuração anterior.
@@ -348,6 +375,8 @@ tempo de processamento; ruído sintético não comprova qualidade de fala real.
 rampas de abertura/fechamento e descarte da cauda ao soltar PTT. Também cobre
 transições abruptas entre níveis baixos/altos, margem na API interna do AGC e
 preservação de picos em float até o limitador final.
+`VoiceGateTests` também cobre a troca de sala: silêncio com PTT pressionado, descarte do
+áudio retido, mudança de formato sem desativar o RNNoise e a captura mantida aberta.
 `VoiceQualityTests` cobre continuidade por amostra, callbacks com tamanhos distintos,
 picos de uma amostra, áudio aleatório, estéreo e mudanças de formato em 8–48 kHz,
 além de margem, mix/deafen e recuperação com

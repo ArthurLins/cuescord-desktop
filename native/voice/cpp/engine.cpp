@@ -21,6 +21,7 @@
 #include <deque>
 #include <limits>
 #include <mutex>
+#include <optional>
 #include <thread>
 
 #include "Device.hpp"
@@ -39,6 +40,7 @@ using Clock = std::chrono::steady_clock;
 #include "audio_devices.hpp"
 #include "audio_capture_observer.hpp"
 #include "audio_gate.hpp"
+#include "capture_hold.hpp"
 #include "voice_health.hpp"
 #include "voice_mixer.hpp"
 #include "voice_diagnostics.hpp"
@@ -63,10 +65,15 @@ class Engine final : public mediasoupclient::SendTransport::Listener,
   std::map<uint64_t, std::promise<Json>> replies;
   std::atomic<bool> stopped{false};
   uint64_t nextSignal = 0;
+  bool leavingRoom = false;  // Guarded by mutex: from the request to leave until it is done.
+  // How long an open microphone waits for the next room before it is released.
+  static constexpr std::chrono::seconds captureHoldLimit{5};
+  std::optional<Clock::time_point> captureReleaseAt;
   Controls controls;
   std::unique_ptr<webrtc::Thread> network, worker, signaling;
   std::unique_ptr<webrtc::TaskQueueFactory> queues;
   webrtc::scoped_refptr<webrtc::AudioDeviceModule> adm;
+  webrtc::scoped_refptr<CaptureHold> captureHold;
   webrtc::scoped_refptr<webrtc::AudioProcessing> apm;
   webrtc::scoped_refptr<VoiceMixer> voiceMixer;
   webrtc::scoped_refptr<webrtc::PeerConnectionFactoryInterface> factory;
@@ -112,7 +119,8 @@ class Engine final : public mediasoupclient::SendTransport::Listener,
   }
   std::future<Json> request(const std::string& method, Json data) {
     std::lock_guard lock(mutex);
-    if (stopped || replies.size() >= 32) throw std::runtime_error("signaling unavailable");
+    if (stopped || leavingRoom || replies.size() >= 32)
+      throw std::runtime_error("signaling unavailable");
     const auto id = ++nextSignal;
     if (events.size() >= 256) throw std::runtime_error("event overflow");
     auto& promise = replies[id];
@@ -120,6 +128,12 @@ class Engine final : public mediasoupclient::SendTransport::Listener,
     events.push_back(
         {{"type", "signal"}, {"requestId", id}, {"method", method}, {"data", std::move(data)}});
     return result;
+  }
+  // Requires the mutex.
+  void failReplies(const char* reason) {
+    for (auto& [id, promise] : replies)
+      promise.set_exception(std::make_exception_ptr(std::runtime_error(reason)));
+    replies.clear();
   }
   void initialize() {
     if (factory) return;
@@ -160,7 +174,10 @@ class Engine final : public mediasoupclient::SendTransport::Listener,
 #endif
       if (!adm) return false;
       adm = webrtc::CreateAudioDeviceWithDataObserver(adm, std::make_unique<CaptureSignalObserver>(controls));
-      return adm && adm->Init() == 0;
+      if (!adm) return false;
+      captureHold = webrtc::make_ref_counted<CaptureHold>(adm);
+      adm = captureHold;
+      return adm->Init() == 0;
     });
     if (!initialized) throw std::runtime_error("audio device unavailable");
     webrtc::BuiltinAudioProcessingBuilder builder;
@@ -253,8 +270,59 @@ class Engine final : public mediasoupclient::SendTransport::Listener,
     config.gain_controller2.enabled = false;
     apm->ApplyConfig(config);
   }
+  void closeRoom() {
+    for (auto& [id, consumer] : consumers) consumer->Close();
+    consumers.clear();
+    receiverHealth.clear();
+    if (producer) producer->Close();
+    producer.reset();
+    if (send) send->Close();
+    if (recv) recv->Close();
+    send.reset();
+    recv.reset();
+    microphone = nullptr;
+    device.reset();
+  }
+  // Ends everything that belongs to the room. The audio engine, the chosen endpoints and
+  // the processing preferences stay for the next one, and so does an open microphone when
+  // asked to: silenced by the gate and released by captureHoldLimit.
+  Json leaveRoom(bool keepCapture) {
+    worker->BlockingCall([&] { captureHold->hold(keepCapture); });
+    closeRoom();
+    const bool captureKept = worker->BlockingCall([&] {
+      captureHold->hold(false);
+      if (!keepCapture && adm->Recording()) adm->StopRecording();
+      return adm->Recording();
+    });
+    captureReleaseAt.reset();
+    if (captureKept) captureReleaseAt = Clock::now() + captureHoldLimit;
+    volumes.clear();
+    preferences.erase("volumes");
+    captureWatchdog = {};
+    device = std::make_unique<mediasoupclient::Device>();
+    std::lock_guard lock(mutex);
+    leavingRoom = false;
+    return {{"captureKept", captureKept}};
+  }
+  void enterRoom() {
+    captureReleaseAt.reset();  // The producer owns the capture from here on.
+    std::lock_guard lock(mutex);
+    if (!leavingRoom) controls.inRoom = true;
+  }
+  void releaseUnusedCapture() {
+    if (!captureReleaseAt || Clock::now() < *captureReleaseAt) return;
+    captureReleaseAt.reset();
+    worker->BlockingCall([&] { adm->StopRecording(); });
+  }
+  void requireRoom(const std::string& method) {
+    if (method == "devices" || method == "configure" || method == "stats") return;
+    std::lock_guard lock(mutex);
+    if (leavingRoom) throw std::runtime_error("room closed");
+  }
   Json execute(const std::string& method, Json data) {
     initialize();
+    if (method == "leave-room") return leaveRoom(data.value("keepCapture", false));
+    requireRoom(method);
     if (method == "devices") return devices();
     if (method == "load") {
       if (device->IsLoaded()) throw std::runtime_error("already loaded");
@@ -334,6 +402,7 @@ class Engine final : public mediasoupclient::SendTransport::Listener,
       if (!applyVoiceEncoding(bitrate))
         throw std::runtime_error("audio encoding update failed");
       applyProcessing();  // The media engine may apply source options during track registration.
+      enterRoom();
       return {{"producerId", producer->GetId()}};
     }
     if (method == "set-bitrate") {
@@ -463,6 +532,7 @@ class Engine final : public mediasoupclient::SendTransport::Listener,
                 {"error", "native-operation-failed"}});
         }
       }
+      releaseUnusedCapture();
       if (apm && requestedNoise() == NoiseMode::Rnnoise && controls.noiseFailed.load() &&
           !fallbackApplied) {
         applyProcessing();  // Never change APM configuration from its audio callback.
@@ -588,16 +658,7 @@ class Engine final : public mediasoupclient::SendTransport::Listener,
               {"captureFrames", controls.frames.load()}});
       }
     }
-    for (auto& [id, consumer] : consumers) consumer->Close();
-    consumers.clear();
-    if (producer) producer->Close();
-    producer.reset();
-    if (send) send->Close();
-    if (recv) recv->Close();
-    send.reset();
-    recv.reset();
-    microphone = nullptr;
-    device.reset();
+    closeRoom();
     factory = nullptr;
     voiceMixer = nullptr;
     apm = nullptr;
@@ -606,6 +667,7 @@ class Engine final : public mediasoupclient::SendTransport::Listener,
         adm->StopRecording();
         adm->StopPlayout();
         adm->Terminate();
+        captureHold = nullptr;
         adm = nullptr;
       });
 #ifdef _WIN32
@@ -627,9 +689,7 @@ class Engine final : public mediasoupclient::SendTransport::Listener,
     {
       std::lock_guard lock(mutex);
       stopped = true;
-      for (auto& [id, promise] : replies)
-        promise.set_exception(std::make_exception_ptr(std::runtime_error("voice stopped")));
-      replies.clear();
+      failReplies("voice stopped");
     }
     wake.notify_all();
     runner.join();
@@ -661,6 +721,13 @@ class Engine final : public mediasoupclient::SendTransport::Listener,
       }
       std::lock_guard lock(mutex);
       if (stopped) return -1;
+      if (method == "leave-room") {
+        // Takes effect before the control thread gets here: it may be waiting for an
+        // answer of the room being left, which will not come anymore.
+        controls.inRoom = false;
+        leavingRoom = true;
+        failReplies("room closed");
+      }
       if (method == "reply") {
         auto reply = replies.find(data.at("requestId").get<uint64_t>());
         if (reply != replies.end()) {
@@ -733,8 +800,8 @@ class Engine final : public mediasoupclient::SendTransport::Listener,
 
 VOICE_API unsigned cuescord_voice_version() noexcept { return 1; }
 VOICE_API unsigned cuescord_voice_capabilities() noexcept {
-  return 3;
-}  // RNNoise + quality controls.
+  return 7;
+}  // RNNoise + quality controls + room reuse.
 VOICE_API void* cuescord_voice_create() noexcept {
   try {
     return new Engine();

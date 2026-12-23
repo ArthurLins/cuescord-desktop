@@ -20,6 +20,7 @@ pub enum Method {
     IceServers,
     SetBitrate,
     Reply,
+    LeaveRoom,
     Stop,
 }
 
@@ -49,10 +50,19 @@ pub fn decode(bytes: &[u8]) -> Result<Command, &'static str> {
 mod tests {
     use super::*;
     #[test]
+    fn leaving_a_room_is_distinct_from_stopping_the_helper() {
+        let command = decode(br#"{"id":1,"method":"leave-room","data":{"keepCapture":true}}"#);
+        assert!(matches!(command.unwrap().method, Method::LeaveRoom));
+        let command = decode(br#"{"id":2,"method":"stop"}"#);
+        assert!(matches!(command.unwrap().method, Method::Stop));
+    }
+    #[test]
     fn rejects_incompatible_or_unbounded_commands() {
         for bytes in [
             br#"{"id":0,"method":"stats"}"#.as_slice(),
             br#"{"id":1,"method":"exec"}"#,
+            br#"{"id":1,"method":"leave_room"}"#,
+            br#"{"id":1,"method":"leave-room","data":true}"#,
             br#"{"id":1,"method":"produce","data":[]}"#,
             br#"{"id":1,"method":"stats","path":"x"}"#,
         ] {

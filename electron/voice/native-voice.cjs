@@ -15,6 +15,7 @@ function installNativeVoice({
   spawnHelper = spawn,
   filesExist = existsSync,
   requestTimeoutMs = 12000,
+  roomIdleTimeoutMs = 30000,
   onActiveChanged,
   getPushToTalk,
 }) {
@@ -29,6 +30,7 @@ function installNativeVoice({
     filesExist(executable) &&
     filesExist(path.join(folder, 'CuescordVoiceBackend.dll'));
   let session, idleDevices, lastStopReason;
+  let roomReuseProtocol = 0; // Known only from the backend that is running.
   let nextId = 0;
   let noiseSuppressionModes = filesExist(path.join(folder, 'RNNOISE_NOTICES.txt'))
     ? ['native', 'rnnoise']
@@ -49,6 +51,7 @@ function installNativeVoice({
     engine: 'libwebrtc-m140',
     noiseSuppressionModes,
     voiceQualityProtocol,
+    roomReuseProtocol,
     lastStopReason,
   });
   function stop(reason = 'closed') {
@@ -57,6 +60,7 @@ function installNativeVoice({
     session = undefined;
     lastStopReason = reason;
     clearTimeout(previous.readyTimer);
+    clearTimeout(previous.roomTimer);
     previous.readyReject(new Error(`Native voice closed (${reason})`));
     for (const pending of previous.pending.values()) {
       clearTimeout(pending.timer);
@@ -92,6 +96,8 @@ function installNativeVoice({
       pending: new Map(),
       readyReject,
       readyTimer: undefined,
+      leavingRoom: false,
+      roomTimer: undefined,
       ready: false,
       buffer: Buffer.alloc(0),
       readyPromise: ready,
@@ -145,6 +151,7 @@ function installNativeVoice({
           }
           current.ready = true;
           voiceQualityProtocol = event.voiceQualityProtocol === 1 ? 1 : 0;
+          roomReuseProtocol = event.roomReuseProtocol === 1 ? 1 : 0;
           noiseSuppressionModes =
             Array.isArray(event.noiseSuppressionModes) &&
             event.noiseSuppressionModes.includes('rnnoise')
@@ -161,7 +168,10 @@ function installNativeVoice({
           current.pending.delete(event.id);
           clearTimeout(pending.timer);
           if (event.error) pending.reject(new Error('Native voice operation failed'));
-          else pending.resolve(event.data);
+          else {
+            if (pending.method === 'leave-room') awaitNextRoom(current);
+            pending.resolve(event.data);
+          }
         } else if (
           ['meter', 'signal', 'transport-state', 'health', 'processing-state', 'quality'].includes(
             event.type,
@@ -186,6 +196,10 @@ function installNativeVoice({
       current.pending.size >= 64
     )
       return Promise.reject(new Error('Invalid native voice request'));
+    // Once the room is being left, only controls (mute, PTT) still reach the helper.
+    if (current.leavingRoom && method !== 'configure')
+      return Promise.reject(new Error('Invalid native voice request'));
+    if (method === 'load') clearTimeout(current.roomTimer);
     // Main-process button state is authoritative. A delayed renderer update
     // must never reopen the microphone after a global button release.
     if (method === 'configure' && getPushToTalk?.()?.global)
@@ -201,13 +215,46 @@ function installNativeVoice({
           reject(new Error('Native voice diagnostic timed out'));
         } else stop('command-timeout');
       }, requestTimeoutMs);
-      current.pending.set(id, { resolve, reject, timer });
+      current.pending.set(id, { method, resolve, reject, timer });
       if (current.child.stdin.writableLength > 2 * MAX_MESSAGE) {
         stop('input-overflow');
         return;
       }
       current.child.stdin.write(JSON.stringify({ id, method, data }) + '\n');
     });
+  }
+  /** The helper answered that the room ended. Runs while its output is being read, so
+   * every event after that answer already carries the id of the next room, and nothing
+   * from the previous one can be mistaken for it. */
+  function awaitNextRoom(current) {
+    current.id = randomUUID();
+    current.leavingRoom = false;
+    // The helper releases an unused microphone by itself; this ends an abandoned helper.
+    current.roomTimer = setTimeout(() => {
+      if (session === current) stop('room-idle');
+    }, roomIdleTimeoutMs);
+  }
+  /** Ends the room and keeps the helper, which the next room uses under a new session id. */
+  async function leaveRoom(sessionId, data) {
+    const current = session;
+    if (
+      roomReuseProtocol !== 1 ||
+      !current ||
+      current.id !== sessionId ||
+      current.leavingRoom ||
+      !validCommand('leave-room', data)
+    )
+      throw new Error('Invalid native voice request');
+    const answer = request(sessionId, 'leave-room', data);
+    current.leavingRoom = true;
+    try {
+      const { captureKept } = await answer;
+      return { ...status(), captureKept: captureKept === true, sessionId: current.id };
+    } catch (error) {
+      // Its room may still be open: a helper in doubt never keeps the microphone.
+      if (session === current) stop('leave-room-failed');
+      throw error;
+    }
   }
   const channels = {
     'cuescord:voice:status': () => status(),
@@ -243,7 +290,9 @@ function installNativeVoice({
       return idleDevices;
     },
     'cuescord:voice:request': (_event, value) =>
-      request(value?.sessionId, value?.method, value?.data),
+      value?.method === 'leave-room'
+        ? leaveRoom(value.sessionId, value.data)
+        : request(value?.sessionId, value?.method, value?.data),
     'cuescord:voice:close': (_event, id) => {
       if (session?.id === id) stop();
     },

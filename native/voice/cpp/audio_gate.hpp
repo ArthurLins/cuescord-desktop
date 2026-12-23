@@ -59,6 +59,17 @@ class Gate final : public webrtc::CustomProcessing {
     noise.resetHistory();
     detector.reset();
   }
+  // Skips every stateful filter: without a sending stream the capture format changes too,
+  // which must not count as a failure of the speech model.
+  void silenceBetweenRooms(webrtc::AudioBuffer& audio) {
+    if (wasEnabled) flushPrivateAudio();
+    wasEnabled = false;
+    for (size_t c = 0; c < audio.num_channels(); ++c)
+      std::fill_n(audio.channels()[c], audio.num_frames(), 0.0f);
+    controls.level = 0;
+    controls.speaking = controls.transmitting = controls.activityGateOpen = false;
+    ++controls.frames;
+  }
   void prepareProcessing(bool enabled, bool automatic) {
     const auto mode = controls.noiseMode.load();
     const auto revision = controls.noiseRevision.load();
@@ -218,6 +229,10 @@ class Gate final : public webrtc::CustomProcessing {
   std::string ToString() const override { return "Cuescord voice gate"; }
   void Process(webrtc::AudioBuffer* audio) override {
     observeClock();
+    if (!controls.inRoom.load()) {
+      silenceBetweenRooms(*audio);
+      return;
+    }
     inputMeter.observe(audio->channels(), audio->num_channels(), audio->num_frames(),
                        controls.captureInput);
     const bool enabled = !controls.muted.load() && !controls.deafened.load() &&

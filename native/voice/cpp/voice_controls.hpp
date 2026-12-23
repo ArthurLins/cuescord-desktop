@@ -5,6 +5,8 @@
 #include "voice_signal_metrics.hpp"
 
 struct Controls {
+  // Closed between rooms, when the microphone may be open with nobody to hear it.
+  std::atomic<bool> inRoom{true};
   std::atomic<bool> muted{true}, deafened{false}, ptt{false}, activity{true}, automatic{false};
   std::atomic<float> input{1}, output{1}, threshold{8}, level{0};
   std::atomic<bool> speaking{false}, transmitting{false};
