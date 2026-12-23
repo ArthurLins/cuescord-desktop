@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.17
+
+- Troca de sala no Windows x64 reaproveita o motor de voz em execução, sem abrir outro processo nem reiniciar o microfone, com interface web compatível.
+- Entre uma sala e outra, o microfone pode ficar aberto por até 5 segundos, silenciado e sem transporte; sair da chamada o fecha imediatamente. Se o motor não conseguir deixar a sala, ele é encerrado.
+- Cada sala recebe uma identificação própria, para que eventos atrasados da anterior não alcancem a seguinte.
+- Preserva a margem de pico do ganho automático e expõe diagnósticos de clipping na captura.
+- Mantém a compatibilidade com interfaces web anteriores, que continuam abrindo um motor por sala. O aceite em chamada real entre pessoas e com headset continua necessário.
+
 ## 0.4.16
 
 - Protege os picos antes do ganho automático e do volume por participante, mantendo a margem de saída de -1 dBFS e suavizando mudanças de modo para reduzir clipping e estalos.
