@@ -70,6 +70,12 @@ test('Windows sandbox delivers global mouse and keyboard transitions while minim
       input.subscribe((value) => presses.push(value.pressed));
       await presence.update({ unreadCount: 0, inCall: true, microphoneMuted: false });
     });
+    // The first show is asynchronous; hiding earlier would let it reopen the window.
+    await expect
+      .poll(() =>
+        client.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible()),
+      )
+      .toBe(true);
     for (const shortcut of ['KeyV', 'Mouse0', 'Mouse1', 'Mouse2', 'Mouse3', 'Mouse4']) {
       await page.evaluate(async (shortcut) => {
         const bridge = (window as PttWindow).__CUESCORD_DESKTOP__?.pushToTalk;
