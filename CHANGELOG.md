@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.18
+
+- Atualiza o Electron de 44.5.0 para 44.13.3, com as correções acumuladas de Chromium, V8 e WebRTC da linha 44.
+- Inclui a mitigação do Electron para os certificados intermediários comprometidos da eMudhra (GHSA-jr5w-w6x2-84p9).
+- Mantém o motor de voz nativo do Windows, a ponte com a interface web e o fluxo de atualização sem mudanças. O aceite em chamada real com o novo runtime continua necessário.
+
 ## 0.4.17
 
 - Troca de sala no Windows x64 reaproveita o motor de voz em execução, sem abrir outro processo nem reiniciar o microfone, com interface web compatível.
