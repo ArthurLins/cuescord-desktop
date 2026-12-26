@@ -77,6 +77,8 @@ e `com.apple.security.device.camera`. As descrições de uso permanecem no Info.
 Após empacotar, `node scripts/check-mac-media.mjs` inspeciona as permissões da
 assinatura real e as descrições; ausência de uma delas impede publicar os artefatos.
 Conceder acesso no Electron não substitui essas permissões na assinatura.
+Em pull requests, o pacote macOS recebe só a assinatura ad hoc (`CSC_FOR_PULL_REQUEST`),
+sem certificados, para que essa inspeção também valha antes do merge.
 No aceite macOS, teste a primeira solicitação de microfone em perfil de teste,
 uma chamada sem câmera autorizada e o retorno após conceder acesso em
 **Ajustes do Sistema > Privacidade e Segurança > Microfone** e reiniciar o app.
