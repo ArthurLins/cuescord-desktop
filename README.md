@@ -97,9 +97,12 @@ WebKitGTK ou WebView2. Electron inclui Chromium e Node no instalador.
 - No Windows, o ícone da barra de tarefas mostra as mensagens não lidas (`99+`
   acima de 99). Durante uma chamada, os ícones da janela e da bandeja mostram um
   telefone com o microfone ativado ou desativado. Ao sair, volta o ícone normal.
+- No macOS, a janela mantém os botões nativos sobre a faixa superior do próprio
+  aplicativo, sem a barra de título do sistema. O ícone da barra de menus é
+  monocromático e segue o tema; em chamada, mostra o microfone ativado ou desativado.
 - Um processo principal Electron gerencia janela, sessão e permissões.
 - O site roda com sandbox, isolamento de contexto e Node desativado.
-- O preload injeta a barra Windows e o modal de compartilhamento, com IPC limitado.
+- O preload injeta a barra da janela (Windows e macOS) e o modal de compartilhamento, com IPC limitado.
 - Ao compartilhar áudio autorizado, um processo auxiliar captura PCM localmente.
 - Cookies, cache e armazenamento do site ficam no perfil local do Electron.
 - O atualizador consulta o GitHub apenas quando solicitado. No Windows com o novo

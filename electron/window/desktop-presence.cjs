@@ -1,6 +1,18 @@
+const path = require('node:path');
 const { sameOrigin } = require('../security/policy.cjs');
 const { badgePng, callPng } = require('./status-icons.cjs');
 const { validPresence } = require('./presence-policy.cjs');
+
+// The macOS menu bar tints monochrome template images for light, dark and pressed states.
+// Electron picks the @2x file by itself.
+function loadMenuBarIcons(nativeImage, root) {
+  const load = (name) => {
+    const image = nativeImage.createFromPath(path.join(root, `${name}Template.png`));
+    image.setTemplateImage(true);
+    return image;
+  };
+  return { normal: load('menuBar'), call: [load('menuBarCall'), load('menuBarCallMuted')] };
+}
 
 function installDesktopPresence({
   app,
@@ -12,6 +24,7 @@ function installDesktopPresence({
   ownsContents,
   trustedUrl,
   iconPath,
+  menuBarIconRoot,
   platform = process.platform,
 }) {
   let quitting = false;
@@ -20,7 +33,14 @@ function installDesktopPresence({
   const normalIcon = nativeImage.createFromPath(iconPath);
   const callIcons = [false, true].map((muted) => nativeImage.createFromBuffer(callPng(muted)));
   const badges = new Map();
-  const tray = new Tray(normalIcon.resize({ width: 32, height: 32 }));
+  const trayIcons =
+    platform === 'darwin'
+      ? loadMenuBarIcons(nativeImage, menuBarIconRoot)
+      : {
+          normal: normalIcon.resize({ width: 32, height: 32 }),
+          call: callIcons.map((icon) => icon.resize({ width: 32, height: 32 })),
+        };
+  const tray = new Tray(trayIcons.normal);
 
   function show() {
     const window = getWindow();
@@ -31,12 +51,13 @@ function installDesktopPresence({
   }
   function apply() {
     const window = getWindow();
-    const icon = state.inCall ? callIcons[Number(state.microphoneMuted)] : normalIcon;
+    const callIndex = Number(state.microphoneMuted);
+    const icon = state.inCall ? callIcons[callIndex] : normalIcon;
     const callDescription = state.inCall
       ? ` — Em chamada · microfone ${state.microphoneMuted ? 'desativado' : 'ativado'}`
       : '';
     const description = `Cuescord${callDescription}${state.unreadCount ? ` — ${state.unreadCount} mensagens não lidas` : ''}`;
-    tray.setImage(icon.resize({ width: 32, height: 32 }));
+    tray.setImage(state.inCall ? trayIcons.call[callIndex] : trayIcons.normal);
     tray.setToolTip(description);
     tray.setContextMenu(
       Menu.buildFromTemplate([

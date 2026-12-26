@@ -51,6 +51,8 @@ O runner macOS também executa `tests/capture-native.spec.ts` no Electron real:
 o pedido de tela deve abrir o seletor mesmo com câmera/microfone negados,
 permitir cancelamento e recusar subframes. O teste usa fontes sintéticas e um
 perfil isolado; não enumera janelas reais nem concede gravação de tela do host.
+No mesmo passo, `tests/window-native.spec.ts` confere que a janela não tem a barra
+de título do sistema e que os botões nativos ficam sobre a faixa do aplicativo.
 `scripts/build-mac-audio.mjs` compila o helper Swift ScreenCaptureKit para macOS 13+
 com as ferramentas do Xcode, antes de gerar o preload/instalador. O projeto
 Swift Package Manager de `Package.swift` também é reconhecido pelo autobuild de

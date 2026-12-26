@@ -21,6 +21,7 @@ module.exports = {
     'dist/preload.cjs',
     'dist/updater-preload.cjs',
     'assets/icons/**/*',
+    'assets/macos/*Template*.png',
     'package.json',
     'LICENSE',
     'THIRD_PARTY_NOTICES.md',
@@ -89,7 +90,7 @@ module.exports = {
   },
   mac: {
     target: [{ target: 'dmg', arch: ['arm64'] }],
-    icon: 'assets/icons/icon.icns',
+    icon: 'assets/macos/icon.icns',
     category: 'public.app-category.social-networking',
     extraResources: [{ from: '.cache/mac/CuescordAudioCapture', to: 'mac/CuescordAudioCapture' }],
     binaries: ['Contents/Resources/mac/CuescordAudioCapture'],

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test as base } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 
 const source = readFileSync(
@@ -8,7 +8,6 @@ const source = readFileSync(
 const options = {
   origin: 'https://cuescord.test',
   version: '0.1.0',
-  platform: 'windows',
   css: readFileSync(new URL('../customizations/titlebar/desktop.css', import.meta.url), 'utf8'),
   titlebarCss: readFileSync(
     new URL('../customizations/titlebar/titlebar.css', import.meta.url),
@@ -16,7 +15,9 @@ const options = {
   ),
 };
 
-test.beforeEach(async ({ page }) => {
+const test = base.extend<{ platform: string }>({ platform: ['windows', { option: true }] });
+
+test.beforeEach(async ({ page, platform }) => {
   await page.addInitScript(() => {
     const state = {
       maximized: false,
@@ -49,7 +50,7 @@ test.beforeEach(async ({ page }) => {
     });
   });
   await page.addInitScript({
-    content: `(${source})(${JSON.stringify(options)}, window.desktopWindowControls);`,
+    content: `(${source})(${JSON.stringify({ ...options, platform })}, window.desktopWindowControls);`,
   });
   await page.route('https://cuescord.test/**', (route) =>
     route.fulfill({
@@ -248,4 +249,42 @@ test('update button opens native updates above a modal', async ({ page }) => {
       () => (window as unknown as { desktopTest: { calls: string[] } }).desktopTest.calls,
     ),
   ).toEqual(['updates']);
+});
+
+test.describe('macOS', () => {
+  test.use({ platform: 'macos' });
+
+  test('reserves a draggable strip for the native buttons without drawing its own', async ({
+    page,
+  }) => {
+    await page.goto('https://cuescord.test/');
+    expect((await page.locator('main').boundingBox())?.y).toBe(32);
+    expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(800);
+    await expect(page.locator('.desktop-titlebar button')).toHaveCount(0);
+    const regions = await page
+      .locator('.desktop-drag-left, .desktop-drag-right')
+      .evaluateAll((elements) =>
+        elements.map((el) => {
+          const { left, right, height } = el.getBoundingClientRect();
+          const drag = getComputedStyle(el).getPropertyValue('-webkit-app-region');
+          return { left, right, height, drag };
+        }),
+      );
+    expect(regions.map(({ height, drag }) => [height, drag])).toEqual([
+      [32, 'drag'],
+      [32, 'drag'],
+    ]);
+    expect(regions[0].left).toBe(0);
+    expect(regions[1].left).toBeLessThanOrEqual(regions[0].right);
+    expect(regions[1].right).toBe(page.viewportSize()!.width);
+  });
+
+  test('leaves dialogs untouched', async ({ page }) => {
+    await page.goto('https://cuescord.test/app');
+    await page.locator('#modal').evaluate((dialog: HTMLDialogElement) => dialog.showModal());
+    expect(await page.locator('#modal').evaluate((dialog) => dialog.children.length)).toBe(1);
+    await page.getByRole('button', { name: 'Voltar', exact: true }).click();
+    await page.locator('#search').click();
+    await expect(page.locator('#search')).toBeFocused();
+  });
 });

@@ -90,9 +90,9 @@ function initializeDesktop({ origin, version, platform, css, titlebarCss }, appW
   );
   updateVisibility();
 
-  if (platform !== 'windows') return;
+  if (platform !== 'windows' && platform !== 'macos') return;
 
-  function mountTitlebar() {
+  function mountChrome(content) {
     // O body mantém todos os filhos que o Next/React hidrata. A barra vive no
     // shadow DOM e o slot exibe os elementos originais, inclusive os portals.
     const shadow = document.body.attachShadow({ mode: 'open' });
@@ -100,7 +100,21 @@ function initializeDesktop({ origin, version, platform, css, titlebarCss }, appW
     chromeSheet.replaceSync(titlebarCss);
     shadow.adoptedStyleSheets = [chromeSheet];
     document.adoptedStyleSheets = [...document.adoptedStyleSheets, chromeSheet];
-    shadow.innerHTML = `
+    shadow.innerHTML = `${content}<slot></slot>`;
+    return { shadow, chromeSheet };
+  }
+
+  // O macOS desenha os próprios botões; a faixa só reserva o espaço e move a janela.
+  function mountMacTitlebar() {
+    mountChrome(`
+      <div class="desktop-titlebar macos">
+        <div class="desktop-drag-left"></div>
+        <div class="desktop-drag-right"></div>
+      </div>`);
+  }
+
+  function mountWindowsTitlebar() {
+    const { shadow, chromeSheet } = mountChrome(`
       <div class="desktop-titlebar" role="region" aria-label="Janela do Cuescord">
         <div class="desktop-drag-left">
           <span class="desktop-brand" aria-hidden="true">
@@ -124,8 +138,7 @@ function initializeDesktop({ origin, version, platform, css, titlebarCss }, appW
           </button>
         </div>
         <span class="desktop-window-error" role="status" aria-live="polite"></span>
-      </div>
-      <slot></slot>`;
+      </div>`);
 
     const titlebar = shadow.querySelector('.desktop-titlebar');
     const maximizeButton = shadow.querySelector('[data-action="maximize"]');
@@ -208,6 +221,7 @@ function initializeDesktop({ origin, version, platform, css, titlebarCss }, appW
     void refreshWindowState();
   }
 
+  const mountTitlebar = platform === 'macos' ? mountMacTitlebar : mountWindowsTitlebar;
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', mountTitlebar, { once: true });
   } else {
