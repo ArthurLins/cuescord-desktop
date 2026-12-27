@@ -33,5 +33,5 @@ Módulos nativos vêm das distribuições upstream, incluindo binários N-API.
 O cliente usa utilitários do sistema Linux (PulseAudio e X11); o pacote .deb
 declara dependências e não incorpora o código desses utilitários.
 
-Os ícones do cliente ficam em assets/icons, com a fonte SVG disponível. A licença
+Os ícones do cliente ficam em assets/icons e assets/macos, com a fonte SVG disponível. A licença
 do código não concede exclusividade ou endosso sobre o nome/marca Cuescord.

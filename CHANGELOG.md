@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.19
+
+- No macOS, a janela deixa de usar a barra de título do sistema: os botões nativos ficam sobre a faixa superior do próprio aplicativo, que também move a janela.
+- O ícone da barra de menus do macOS passa a ser monocromático, no tamanho padrão e adaptado ao tema claro ou escuro, com variações para chamada e microfone desativado.
+- O ícone do Dock segue a grade de ícones do macOS, com a mesma margem dos demais aplicativos.
+- Pacotes macOS de pull requests recebem assinatura ad hoc, sem certificados, para que a verificação de assinatura também valha antes do merge.
+- Windows e Linux não mudam de comportamento.
+
 ## 0.4.18
 
 - Atualiza o Electron de 44.5.0 para 44.13.3, com as correções acumuladas de Chromium, V8 e WebRTC da linha 44.

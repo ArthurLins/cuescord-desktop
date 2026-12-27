@@ -50,6 +50,11 @@ function createWindow(appSession) {
     show: false,
     backgroundColor: '#16161a',
     frame: process.platform !== 'win32',
+    // macOS keeps its native traffic lights, centered over the app's own 32px top strip.
+    ...(process.platform === 'darwin' && {
+      titleBarStyle: 'hidden',
+      trafficLightPosition: { x: 12, y: 9 },
+    }),
     icon: path.join(__dirname, '../assets/icons/128x128@2x.png'),
     autoHideMenuBar: true,
     webPreferences: {
@@ -155,6 +160,7 @@ else {
         ownsContents,
         trustedUrl,
         iconPath: path.join(__dirname, '../assets/icons/128x128@2x.png'),
+        menuBarIconRoot: path.join(__dirname, '../assets/macos'),
       });
       installPermissions(appSession, trustedUrl, ownsContents, systemPreferences);
       // Local utility windows have no reason to access devices or privileged web APIs.

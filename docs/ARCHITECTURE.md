@@ -41,7 +41,8 @@ PCM -> preload -> renderer/AudioWorklet -> MediaStream do site
 | Package.swift, native/macos/ScreenAudio.swift, process/ | ScreenCaptureKit, conversão PCM e exclusão da árvore do Cuescord |
 | customizations/audio/audio.js | Ponte PCM sem expor o evento IPC ao site |
 | customizations/capture/capture-modal.* | Modal, miniaturas e escolha de áudio |
-| customizations/titlebar/desktop.js, titlebar.css | Barra Windows em shadow DOM |
+| customizations/titlebar/desktop.js, titlebar.css | Barra Windows e faixa de arraste do macOS em shadow DOM |
+| assets/macos/, scripts/build-mac-icons.mjs | Ícones do Dock e da barra de menus do macOS, com fontes SVG e gerador |
 | renderer/ | Contratos IPC do produtor para testes e mapa de entrada Windows; a implementação de navegador pertence ao web |
 | scripts/build.mjs | Incorpora fontes locais ao preload, sem baixar a plataforma |
 | electron-builder.cjs | Lista explícita do conteúdo distribuído e dependências |

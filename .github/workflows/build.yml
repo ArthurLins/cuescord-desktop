@@ -54,9 +54,9 @@ jobs:
         run: |
           pnpm format:check
           pnpm test
-      - name: Verify macOS screen picker authorization in Electron
+      - name: Verify macOS window chrome and screen picker authorization in Electron
         if: matrix.platform == 'macos'
-        run: pnpm exec playwright test tests/capture-native.spec.ts --workers=1
+        run: pnpm exec playwright test tests/capture-native.spec.ts tests/window-native.spec.ts --workers=1
       - name: Check release version and runner architecture
         env:
           EXPECTED_ARCH: ${{ matrix.arch }}
@@ -73,6 +73,9 @@ jobs:
           CSC_KEY_PASSWORD: ${{ startsWith(github.ref, 'refs/tags/') && (matrix.platform == 'windows' && secrets.WIN_CSC_KEY_PASSWORD || matrix.platform == 'macos' && secrets.MAC_CSC_KEY_PASSWORD) || '' }}
           APPLE_ID: ${{ startsWith(github.ref, 'refs/tags/') && matrix.platform == 'macos' && secrets.APPLE_ID || '' }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ startsWith(github.ref, 'refs/tags/') && matrix.platform == 'macos' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
+          # Ad-hoc signing only: certificates above are empty outside tags. Without it,
+          # electron-builder skips PR signing and the Hardened Runtime check cannot run.
+          CSC_FOR_PULL_REQUEST: ${{ matrix.platform == 'macos' && 'true' || '' }}
           APPLE_TEAM_ID: ${{ startsWith(github.ref, 'refs/tags/') && matrix.platform == 'macos' && secrets.APPLE_TEAM_ID || '' }}
       - name: Verify signed macOS microphone and camera permissions
         if: matrix.platform == 'macos'

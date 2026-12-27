@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- Grade do macOS: corpo de 824 px centralizado em 1024 px, cantos e sombra própria. -->
+  <defs>
+    <linearGradient id="body" x2="0" y2="1">
+      <stop stop-color="#9258f7"/>
+      <stop offset="1" stop-color="#6a2bd9"/>
+    </linearGradient>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="125%">
+      <feDropShadow dy="10" stdDeviation="10" flood-color="#000" flood-opacity=".3"/>
+    </filter>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="185.4" fill="url(#body)" filter="url(#shadow)"/>
+  <g transform="translate(512 512) scale(.8) translate(-512 -542)" fill="none" stroke="#fff" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M300 272h424a64 64 0 0 1 64 64v288a64 64 0 0 1-64 64H428L236 812V336a64 64 0 0 1 64-64Z" stroke-width="60"/>
+    <path d="M374 440h276M374 552h184" stroke-width="52"/>
+  </g>
+</svg>

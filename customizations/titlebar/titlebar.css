@@ -1,4 +1,4 @@
-/* Adotado no documento e no shadow DOM, somente no cliente Windows.
+/* Adotado no documento e no shadow DOM, nos clientes Windows e macOS.
    Os tokens de cor/fontes vêm do front-end compartilhado. */
 :root {
   --desktop-titlebar-height: 32px;
@@ -60,6 +60,10 @@ slot {
 .desktop-drag-right {
   left: calc(50% + 224px);
   right: 176px;
+}
+/* Sem botões próprios à direita: toda a faixa move a janela. */
+.desktop-titlebar.macos .desktop-drag-right {
+  right: 0;
 }
 .desktop-brand {
   display: flex;

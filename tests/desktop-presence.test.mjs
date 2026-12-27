@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { test } from 'node:test';
 
@@ -39,8 +40,9 @@ function setup(platform = 'win32') {
   });
   let tray;
   class Tray extends EventEmitter {
-    constructor() {
+    constructor(image) {
       super();
+      this.image = image;
       tray = this;
     }
     setImage(image) {
@@ -57,8 +59,12 @@ function setup(platform = 'win32') {
     }
   }
   const nativeImage = {
-    createFromPath: () => ({
+    createFromPath: (file) => ({
       normal: true,
+      file,
+      setTemplateImage(value) {
+        this.template = value;
+      },
       resize() {
         return this;
       },
@@ -85,6 +91,7 @@ function setup(platform = 'win32') {
     ownsContents: (sender) => sender === contents,
     trustedUrl: 'https://cuescord.cuesc.net',
     iconPath: '/local/icon.png',
+    menuBarIconRoot: '/local/macos',
     platform,
   });
   presence.attach(window);
@@ -246,4 +253,33 @@ test('other platforms never invoke Windows overlay APIs', () => {
     calls.some((call) => call[0] === 'overlay'),
     false,
   );
+});
+
+test('macOS menu bar only shows monochrome template images, including call states', () => {
+  const { handler, event, tray, calls } = setup('darwin');
+  const shown = () => [tray.image.file.split(/[\\/]/).at(-1), tray.image.template];
+  assert.deepEqual(shown(), ['menuBarTemplate.png', true]);
+  handler(event, { unreadCount: 0, inCall: true, microphoneMuted: false });
+  assert.deepEqual(shown(), ['menuBarCallTemplate.png', true]);
+  handler(event, { unreadCount: 0, inCall: true, microphoneMuted: true });
+  assert.deepEqual(shown(), ['menuBarCallMutedTemplate.png', true]);
+  handler(event, { unreadCount: 0, inCall: false, microphoneMuted: false });
+  assert.deepEqual(shown(), ['menuBarTemplate.png', true]);
+  assert.equal(
+    calls.some((call) => call[0] === 'icon' || call[0] === 'overlay'),
+    false,
+  );
+});
+
+test('every macOS menu bar image is packaged at 18 points with a Retina version', () => {
+  for (const name of ['menuBar', 'menuBarCall', 'menuBarCallMuted'])
+    for (const [suffix, size] of [
+      ['', 18],
+      ['@2x', 36],
+    ]) {
+      const png = readFileSync(
+        new URL(`../assets/macos/${name}Template${suffix}.png`, import.meta.url),
+      );
+      assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [size, size]);
+    }
 });
