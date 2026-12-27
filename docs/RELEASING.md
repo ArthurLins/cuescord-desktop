@@ -31,8 +31,12 @@ local, release publicada e atualização validada são resultados distintos.
 
 ## Pipeline
 
-O workflow **Build desktop packages** (`build.yml`) compila pull requests, pushes em main, tags v\* e execução
-manual. A matriz usa Windows x64, Ubuntu x64 e macOS 15 arm64.
+O workflow **Build desktop packages** (`build.yml`) roda somente para tags v\* e quando
+alguém o inicia; pull requests e pushes em main não o disparam. Valide antes no
+computador com `pnpm desktop:check`, `pnpm format:check` e `pnpm test`. Inicie-o à mão
+(`gh workflow run build.yml --ref <branch>`) só para o que exige outro sistema, como um
+DMG de teste ou uma mudança no build nativo antes da tag. A matriz usa Windows x64,
+Ubuntu x64 e macOS 15 arm64.
 macOS é explicitamente arm64; não há alvo Intel/universal.
 
 Cada job instala pnpm 10.32.1 e Node da .nvmrc, instala com frozen-lockfile,
@@ -77,8 +81,8 @@ e `com.apple.security.device.camera`. As descrições de uso permanecem no Info.
 Após empacotar, `node scripts/check-mac-media.mjs` inspeciona as permissões da
 assinatura real e as descrições; ausência de uma delas impede publicar os artefatos.
 Conceder acesso no Electron não substitui essas permissões na assinatura.
-Em pull requests, o pacote macOS recebe só a assinatura ad hoc (`CSC_FOR_PULL_REQUEST`),
-sem certificados, para que essa inspeção também valha antes do merge.
+Fora das tags, o pacote macOS recebe só a assinatura ad hoc, sem certificados. Essa
+inspeção também vale numa execução manual, antes do merge.
 No aceite macOS, teste a primeira solicitação de microfone em perfil de teste,
 uma chamada sem câmera autorizada e o retorno após conceder acesso em
 **Ajustes do Sistema > Privacidade e Segurança > Microfone** e reiniciar o app.
@@ -185,7 +189,7 @@ chave fixada dos clientes/release para uma troca improvisada.
 A tag precisa corresponder exatamente a package.json. Depois dos três builds,
 um job separado com contents:write assina update-manifest.json e publica a release.
 Ausência do secret, chave incompatível, hashes ou provenance incorretos interrompem
-a publicação. Builds e PRs usam apenas
+a publicação. Os builds usam apenas
 contents:read e não publicam. Não é utilizado pull_request_target.
 Artifacts de Actions ficam disponíveis por 14 dias; releases preservam downloads.
 

@@ -1,10 +1,10 @@
 name: Build desktop packages
 
+# Pull requests and main do not start it: run the local checks of AGENTS.md, and start it by
+# hand only for what needs another system, such as a macOS or Windows package to try.
 on:
   push:
-    branches: [main]
     tags: ['v*']
-  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -73,9 +73,6 @@ jobs:
           CSC_KEY_PASSWORD: ${{ startsWith(github.ref, 'refs/tags/') && (matrix.platform == 'windows' && secrets.WIN_CSC_KEY_PASSWORD || matrix.platform == 'macos' && secrets.MAC_CSC_KEY_PASSWORD) || '' }}
           APPLE_ID: ${{ startsWith(github.ref, 'refs/tags/') && matrix.platform == 'macos' && secrets.APPLE_ID || '' }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ startsWith(github.ref, 'refs/tags/') && matrix.platform == 'macos' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
-          # Ad-hoc signing only: certificates above are empty outside tags. Without it,
-          # electron-builder skips PR signing and the Hardened Runtime check cannot run.
-          CSC_FOR_PULL_REQUEST: ${{ matrix.platform == 'macos' && 'true' || '' }}
           APPLE_TEAM_ID: ${{ startsWith(github.ref, 'refs/tags/') && matrix.platform == 'macos' && secrets.APPLE_TEAM_ID || '' }}
       - name: Verify signed macOS microphone and camera permissions
         if: matrix.platform == 'macos'
